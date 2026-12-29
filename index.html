@@ -53,26 +53,75 @@ import { GoogleGenAI, InteractionWebRTCTransport } from "https://esm.sh/@google/
 const URL="https://bciwsuhlcgiqtcfdicrz.supabase.co";
 const KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJjaXdzdWhsY2dpcXRjZmRpY3J6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MDc3NzMsImV4cCI6MjExMzk4Mzc3M30.HecQK4Y100qwIcta3ETeCJhtLV6L7_Lq3lb_2ZHoGMc";
 const client=createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:true,storage:window.localStorage}});
-const $=id=>document.getElementById(id);let code="",mediaStream=null,liveSession=null,receiving=false,muted=false;
+const $=id=>document.getElementById(id);let code="",mediaStream=null,liveSession=null,receiving=false,muted=false,starting=false,stopping=false,voiceAttempt=0;
 function status(s){$("status").textContent=s}function state(s){$("voiceState").textContent=s}function notice(s){$("notice").textContent=s}
 function addTranscript(text,who){$("voiceTranscript").textContent+=($("voiceTranscript").textContent?"\n\n":"")+(who==="user"?"YOU: ":"ATLAS: ")+text}
 async function getLiveToken(){const {data,error}=await client.functions.invoke("atlas-live-token",{body:{},headers:{"x-atlas-web-code":code}});if(error)throw error;if(!data?.ready||!data?.auth_token||!data?.interaction_id)throw new Error(data?.details||data?.error||"Gemini Live token unavailable.");return data}
 async function connect(){code=$("access").value.trim();if(!code){$("gateError").textContent="Enter your private access code.";return}status("CONNECTING");$("unlock").disabled=true;$("gateError").textContent="";
 try{let {data:{session},error}=await client.auth.getSession();if(error)throw error;if(!session){const r=await client.auth.signInAnonymously();if(r.error)throw r.error;session=r.data.session}if(!session?.access_token)throw new Error("Secure browser sign-in failed.");sessionStorage.setItem("atlas_web_code",code);$("gate").style.display="none";$("chat").style.display="flex";status("READY");state("VOICE STANDBY");notice("Tap Start voice conversation and allow microphone access.");}
 catch(e){status("LOCKED");$("gateError").textContent=e.message||"Could not connect."}finally{$("unlock").disabled=false}}
-async function startVoice(){if(liveSession)return;$("startVoice").disabled=true;notice("");state("REQUESTING MICROPHONE");status("LISTENING");
-try{mediaStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-const data=await getLiveToken();const ai=new GoogleGenAI({apiKey:data.auth_token,apiVersion:"v1beta"});const audioElement=$("speaker");
-const transport=new InteractionWebRTCTransport({mediaStream,audioElement});
-liveSession=await ai.interactions.connect(data.interaction_id,{transport,api_version:"v1beta"},{timeout_ms:30000});
-$("muteVoice").disabled=false;$("endVoice").disabled=false;$("startVoice").textContent="Connected";state("LISTENING");status("LIVE");
-client.functions.invoke("atlas-chat",{body:{action:"voice_event",event_type:"gemini_live_session_started",metadata:{client:"web-console",transport:"webrtc"}},headers:{"x-atlas-web-code":code}});
-receiving=true;(async()=>{try{for await(const event of liveSession.receive()){if(!receiving)break;const t=event?.event_type||"";if(t.includes("transcript")){const v=event.text||event.transcript||event.content?.text||event.output_transcription?.text||event.input_transcription?.text;if(v)addTranscript(v,t.includes("input")?"user":"atlas")}if(t==="interaction.requires_reconnection"){state("RECONNECT REQUIRED");status("RECONNECT");notice("Please end this call and start a new voice session.")}}}catch(e){if(receiving)notice("Live session ended: "+(e.message||e))}})();
-}catch(e){await stopVoice();notice("Gemini Live connection failed: "+(e.message||e));state("VOICE STANDBY");status("READY")}}
-async function stopVoice(){receiving=false;try{if(liveSession?.complete)await liveSession.complete()}catch{}try{if(liveSession?.detach)liveSession.detach()}catch{}liveSession=null;if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null}const a=$("speaker");a.pause();a.srcObject=null;$("startVoice").disabled=false;$("startVoice").textContent="Start voice conversation";$("muteVoice").disabled=true;$("endVoice").disabled=true;muted=false;$("muteVoice").textContent="Mute microphone";state("VOICE STANDBY");status("READY")}
+async function startVoice(){
+ if(liveSession||starting)return;
+ starting=true;const attempt=++voiceAttempt;$("startVoice").disabled=true;$("muteVoice").disabled=true;$("endVoice").disabled=true;notice("");state("REQUESTING MICROPHONE");status("CONNECTING");
+ try{
+  mediaStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  if(attempt!==voiceAttempt)return;
+  const data=await getLiveToken();if(attempt!==voiceAttempt)return;
+  const ai=new GoogleGenAI({apiKey:data.auth_token,apiVersion:"v1beta"});
+  const audioElement=$("speaker");
+  const transport=new InteractionWebRTCTransport({mediaStream,audioElement});
+  const connected=await ai.interactions.connect(data.interaction_id,{transport,api_version:"v1beta"},{timeout_ms:30000});
+  if(attempt!==voiceAttempt){try{connected.detach()}catch{};return}
+  liveSession=connected;
+  $("muteVoice").disabled=false;$("endVoice").disabled=false;$("startVoice").textContent="Connected";state("LISTENING");status("LIVE");
+  void client.functions.invoke("atlas-chat",{body:{action:"voice_event",event_type:"gemini_live_session_started",metadata:{client:"web-console",transport:"webrtc"}},headers:{"x-atlas-web-code":code}});
+  receiving=true;
+  (async()=>{
+   try{
+    for await(const event of liveSession.receive()){
+     if(!receiving)break;
+     const t=event?.event_type||"";
+     if(t.includes("transcript")){
+      const v=event.text||event.transcript||event.content?.text||event.output_transcription?.text||event.input_transcription?.text;
+      if(v)addTranscript(v,t.includes("input")?"user":"atlas");
+     }
+     if(t==="interaction.requires_reconnection"){
+      await stopVoice({complete:false});
+      state("RECONNECT REQUIRED");status("RECONNECT");notice("The live connection needs a fresh session. Tap Start voice conversation to reconnect.");
+      break;
+     }
+     if(t==="interaction.completed"||t==="interaction.cancelled"||t==="error"){
+      const detail=event?.error?.message||event?.message||(t==="error"?"Gemini reported a voice-session error.":"The voice conversation ended.");
+      await stopVoice({complete:false});
+      notice(detail);break;
+     }
+    }
+   }catch(e){if(receiving){await stopVoice({complete:false});notice("Live session ended: "+(e.message||e))}}
+  })();
+ }catch(e){
+  if(attempt===voiceAttempt){await stopVoice({complete:false});notice("Gemini Live connection failed: "+(e.message||e))}
+ }finally{
+  if(attempt===voiceAttempt)starting=false;
+  if(!liveSession){$("startVoice").disabled=false;$("startVoice").textContent="Start voice conversation"}
+ }
+}
+async function stopVoice(options={}){
+ if(stopping)return;
+ stopping=true;voiceAttempt++;receiving=false;
+ const session=liveSession;liveSession=null;
+ if(options.complete!==false&&session?.complete){
+  try{await Promise.race([session.complete(),new Promise(resolve=>setTimeout(resolve,2500))])}catch{}
+ }
+ try{if(session?.detach)session.detach()}catch{}
+ if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null}
+ const a=$("speaker");try{a.pause();a.srcObject=null}catch{}
+ $("startVoice").disabled=false;$("startVoice").textContent="Start voice conversation";
+ $("muteVoice").disabled=true;$("endVoice").disabled=true;muted=false;$("muteVoice").textContent="Mute microphone";
+ state("VOICE STANDBY");status("READY");stopping=false;
+}
 $("unlock").addEventListener("click",connect);$("access").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});$("startVoice").addEventListener("click",startVoice);$("endVoice").addEventListener("click",stopVoice);
-$("muteVoice").addEventListener("click",()=>{if(!mediaStream)return;muted=!muted;mediaStream.getAudioTracks().forEach(t=>t.enabled=!muted);$("muteVoice").textContent=muted?"Unmute microphone":"Mute microphone";state(muted?"MICROPHONE MUTED":"LISTENING")});
+$("muteVoice").addEventListener("click",()=>{if(!mediaStream||!liveSession)return;muted=!muted;mediaStream.getAudioTracks().forEach(t=>t.enabled=!muted);$("muteVoice").textContent=muted?"Unmute microphone":"Mute microphone";state(muted?"MICROPHONE MUTED":"LISTENING");status(muted?"MIC MUTED":"LIVE")});
 $("lock").addEventListener("click",async()=>{await stopVoice();code="";sessionStorage.removeItem("atlas_web_code");$("chat").style.display="none";$("gate").style.display="block";$("access").value="";status("LOCKED")});
-window.addEventListener("beforeunload",()=>{receiving=false;if(mediaStream)mediaStream.getTracks().forEach(t=>t.stop())});
+window.addEventListener("beforeunload",()=>{voiceAttempt++;receiving=false;if(mediaStream)mediaStream.getTracks().forEach(t=>t.stop())});
 </script>
 </body></html>
