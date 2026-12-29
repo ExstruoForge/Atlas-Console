@@ -107,7 +107,7 @@ async function startVoice(){
 }
 async function stopVoice(options={}){
  if(stopping)return;
- stopping=true;voiceAttempt++;receiving=false;
+ stopping=true;voiceAttempt++;starting=false;receiving=false;
  const session=liveSession;liveSession=null;
  if(options.complete!==false&&session?.complete){
   try{await Promise.race([session.complete(),new Promise(resolve=>setTimeout(resolve,2500))])}catch{}
