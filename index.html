@@ -53,7 +53,7 @@ import { GoogleGenAI, InteractionWebRTCTransport } from "https://esm.sh/@google/
 const URL="https://bciwsuhlcgiqtcfdicrz.supabase.co";
 const KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJjaXdzdWhsY2dpcXRjZmRpY3J6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MDc3NzMsImV4cCI6MjExMzk4Mzc3M30.HecQK4Y100qwIcta3ETeCJhtLV6L7_Lq3lb_2ZHoGMc";
 const client=createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:true,storage:window.localStorage}});
-const $=id=>document.getElementById(id);let code="",mediaStream=null,liveSession=null,receiving=false,muted=false,starting=false,stopping=false,voiceAttempt=0;
+const $=id=>document.getElementById(id);let code="",mediaStream=null,liveSession=null,receiving=false,muted=false,starting=false,stopping=false,voiceAttempt=0,transcriptStreams=new Map();
 function status(s){$("status").textContent=s}function state(s){$("voiceState").textContent=s}function notice(s){$("notice").textContent=s}
 function addTranscript(text,who){$("voiceTranscript").textContent+=($("voiceTranscript").textContent?"\n\n":"")+(who==="user"?"YOU: ":"ATLAS: ")+text}
 async function getLiveToken(){const {data,error}=await client.functions.invoke("atlas-live-token",{body:{},headers:{"x-atlas-web-code":code}});if(error)throw error;if(!data?.ready||!data?.auth_token||!data?.interaction_id)throw new Error(data?.details||data?.error||"Gemini Live token unavailable.");return data}
@@ -81,10 +81,16 @@ async function startVoice(){
     for await(const event of liveSession.receive()){
      if(!receiving)break;
      const t=event?.event_type||"";
-     if(t.includes("transcript")){
-      const v=event.text||event.transcript||event.content?.text||event.output_transcription?.text||event.input_transcription?.text;
-      if(v)addTranscript(v,t.includes("input")?"user":"atlas");
+     if(t==="output.transcript.start"){
+      transcriptStreams.set(event.transcript_id,{source:event.source==="user"?"user":"atlas",parts:[]});
+     }else if(t==="output.transcript.delta"&&event.transcription_type!=="interim"&&event.text){
+      const stream=transcriptStreams.get(event.transcript_id);
+      if(stream)stream.parts.push(event.text);
+     }else if(t==="output.transcript.stop"){
+      const stream=transcriptStreams.get(event.transcript_id);
+      if(stream){const text=stream.parts.join("").trim();if(text)addTranscript(text,stream.source);transcriptStreams.delete(event.transcript_id)}
      }
+     if(t==="interaction.status_update"&&event.status==="idle"){state("LISTENING");status(muted?"MIC MUTED":"LIVE")}
      if(t==="interaction.requires_reconnection"){
       await stopVoice({complete:false});
       state("RECONNECT REQUIRED");status("RECONNECT");notice("The live connection needs a fresh session. Tap Start voice conversation to reconnect.");
@@ -107,7 +113,7 @@ async function startVoice(){
 }
 async function stopVoice(options={}){
  if(stopping)return;
- stopping=true;voiceAttempt++;starting=false;receiving=false;
+ stopping=true;voiceAttempt++;starting=false;receiving=false;transcriptStreams.clear();
  const session=liveSession;liveSession=null;
  if(options.complete!==false&&session?.complete){
   try{await Promise.race([session.complete(),new Promise(resolve=>setTimeout(resolve,2500))])}catch{}
