@@ -55,7 +55,7 @@ button{border:1px solid #2378a8;background:linear-gradient(135deg,#0d4770,#09243
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.121.0";
 const URL="https://bciwsuhlcgiqtcfdicrz.supabase.co";
-const KEY="sb_publishable_8KEn1pbfgs68XJ6Yg9gDSw_fQxKlztK";
+const KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJjaXdzdWhsY2dpcXRjZmRpY3J6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MDc3NzMsImV4cCI6MjExMzk4Mzc3M30.HecQK4Y100qwIcta3ETeCJhtLV6L7_Lq3lb_2ZHoGMc";
 const client=createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:true,storage:window.localStorage}});
 const $=id=>document.getElementById(id);
 let code="",conversationId=localStorage.getItem("atlas_web_conversation")||"",busy=false,recognition=null;
