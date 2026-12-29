@@ -15,9 +15,9 @@ h1{font-size:16px;letter-spacing:3px;margin:0}header small{display:block;color:v
 #status{margin-left:auto;color:var(--green);font-size:10px;letter-spacing:1px;text-align:right}
 #gate{margin:auto;width:min(440px,100%);background:#09172aee;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 20px 80px #0008}
 h2{font-size:15px;letter-spacing:2px;margin:0 0 10px;color:var(--cyan)}p{color:var(--muted);line-height:1.55;font-size:13px}
-input,textarea{width:100%;background:#050e1b;border:1px solid #20405f;border-radius:12px;color:var(--text);padding:14px;font:inherit;outline:none}input:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 2px #28bfff22}
+input{width:100%;background:#050e1b;border:1px solid #20405f;border-radius:12px;color:var(--text);padding:14px;font:inherit;outline:none}input:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 2px #28bfff22}
 button{border:1px solid #2378a8;background:linear-gradient(135deg,#0d4770,#09243e);color:#eafaff;border-radius:12px;padding:12px 16px;font-weight:600;cursor:pointer}button:disabled{opacity:.45;cursor:wait}.secondary{background:#0a1728;border-color:#25405b;color:#b9d9ed}
-#chat{display:none;flex:1;min-height:0;flex-direction:column;padding-top:14px}
+#chat{display:none;flex:1;min-height:0;flex-direction:column;align-items:center;justify-content:center;padding-top:14px}#voiceOrb{width:210px;height:210px;border-radius:50%;display:grid;place-items:center;border:1px solid #39bfff;box-shadow:0 0 35px #148dd966,inset 0 0 30px #148dd944;margin:12px auto 22px;animation:pulse 3s ease-in-out infinite}.orbCore{width:150px;height:150px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle,#174e79,#071326 76%);border:1px solid #65d8ff;box-shadow:0 0 32px #28bfff77;color:#e8faff;font-size:12px;letter-spacing:3px}#voiceState{color:var(--cyan);letter-spacing:3px;font-size:11px;margin-bottom:14px}#voiceTranscript{width:min(680px,100%);max-height:30vh;overflow:auto;text-align:center;line-height:1.6;padding:8px 12px;white-space:pre-wrap}.voiceControls{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:14px 0}.voiceControls button{min-width:145px}#speaker{position:absolute;width:1px;height:1px;opacity:0}@keyframes pulse{50%{box-shadow:0 0 58px #148dd988;transform:scale(1.025)}}
 #messages{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:8px 2px 18px}
 .msg{max-width:88%;padding:13px 15px;border:1px solid #1b3b58;border-radius:16px;background:#0a192a;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.user{align-self:flex-end;background:#0c2b43;border-color:#1b5d82}.msg.atlas{align-self:flex-start}
@@ -28,7 +28,7 @@ button{border:1px solid #2378a8;background:linear-gradient(135deg,#0d4770,#09243
 #send{height:48px}
 .tools{display:flex;justify-content:space-between;align-items:center;padding-top:10px;color:var(--muted);font-size:10px;gap:10px}
 #notice{color:#ffcc83;min-height:18px;font-size:11px;padding:4px 2px}
-@media(max-width:520px){main{padding-left:12px;padding-right:12px}.msg{max-width:94%}#send{padding:10px}}
+@media(max-width:520px){main{padding-left:12px;padding-right:12px}#voiceOrb{width:180px;height:180px}.orbCore{width:130px;height:130px}}
 </style>
 </head>
 <body>
@@ -42,36 +42,37 @@ button{border:1px solid #2378a8;background:linear-gradient(135deg,#0d4770,#09243
 <div id="gateError" style="color:#ff9b9b;font-size:12px;margin-top:10px"></div>
 </section>
 <section id="chat">
-<div id="messages"></div>
-<div id="notice"></div>
-<div id="composer">
-<textarea id="message" rows="1" placeholder="Speak or type to Atlas…"></textarea>
-<button id="mic" class="secondary" title="Voice input">🎙</button>
-<button id="send">Send</button>
-</div>
-<div class="tools"><span>Voice dictation supported in compatible browsers</span><span><button id="newChat" class="secondary">New chat</button> <button id="lock" class="secondary">Lock</button></span></div>
-</section>
+<div id="voiceOrb"><div class="orbCore">A.T.L.A.S</div></div>
+<div id="voiceState">VOICE STANDBY</div><div id="voiceTranscript" aria-live="polite"></div><div id="notice"></div>
+<div class="voiceControls"><button id="startVoice">Start voice conversation</button><button id="muteVoice" class="secondary" disabled>Mute microphone</button><button id="endVoice" class="secondary" disabled>End conversation</button></div>
+<div class="tools"><span>Gemini Live · WebRTC · British English</span><button id="lock" class="secondary">Lock console</button></div><audio id="speaker" autoplay playsinline></audio></section>
 </main>
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.121.0";
+import { GoogleGenAI, InteractionWebRTCTransport } from "https://esm.sh/@google/genai@3.7.0";
 const URL="https://bciwsuhlcgiqtcfdicrz.supabase.co";
 const KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJjaXdzdWhsY2dpcXRjZmRpY3J6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MDc3NzMsImV4cCI6MjExMzk4Mzc3M30.HecQK4Y100qwIcta3ETeCJhtLV6L7_Lq3lb_2ZHoGMc";
 const client=createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:true,storage:window.localStorage}});
-const $=id=>document.getElementById(id);
-let code="",conversationId=localStorage.getItem("atlas_web_conversation")||"",busy=false,recognition=null;
-const history=JSON.parse(localStorage.getItem("atlas_web_history")||"[]");
-function status(s){$("status").textContent=s}
-function notice(s){$("notice").textContent=s||""}
-function addMessage(text,who,save=true){const el=document.createElement("div");el.className="msg "+who;const label=document.createElement("span");label.className="label";label.textContent=who==="user"?"YOU":"ATLAS";const body=document.createElement("span");body.textContent=text;el.append(label,body);$("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;if(save){history.push({text,who});localStorage.setItem("atlas_web_history",JSON.stringify(history.slice(-100)))}}
-function restore(){history.forEach(x=>addMessage(x.text,x.who,false))}
+const $=id=>document.getElementById(id);let code="",mediaStream=null,liveSession=null,receiving=false,muted=false;
+function status(s){$("status").textContent=s}function state(s){$("voiceState").textContent=s}function notice(s){$("notice").textContent=s}
+function addTranscript(text,who){$("voiceTranscript").textContent+=($("voiceTranscript").textContent?"\n\n":"")+(who==="user"?"YOU: ":"ATLAS: ")+text}
+async function getLiveToken(){const {data,error}=await client.functions.invoke("atlas-live-token",{body:{},headers:{"x-atlas-web-code":code}});if(error)throw error;if(!data?.ready||!data?.auth_token||!data?.interaction_id)throw new Error(data?.details||data?.error||"Gemini Live token unavailable.");return data}
 async function connect(){code=$("access").value.trim();if(!code){$("gateError").textContent="Enter your private access code.";return}status("CONNECTING");$("unlock").disabled=true;$("gateError").textContent="";
-try{let {data:{session},error}=await client.auth.getSession();if(error)throw error;if(!session){const result=await client.auth.signInAnonymously();if(result.error)throw result.error;session=result.data.session}if(!session?.access_token)throw new Error("Secure browser sign-in did not return a session.");sessionStorage.setItem("atlas_web_code",code);$("gate").style.display="none";$("chat").style.display="flex";status("CONNECTED");restore();$("message").focus();if(history.length===0)addMessage("Good day, sir. Atlas remote console is ready. How may I assist?", "atlas")}catch(e){status("LOCKED");$("gateError").textContent=e.message||"Could not connect."}finally{$("unlock").disabled=false}}
-async function send(){if(busy)return;const text=$("message").value.trim();if(!text)return;busy=true;$("send").disabled=true;notice("");$("message").value="";addMessage(text,"user");status("THINKING");
-try{const {data,error}=await client.functions.invoke("atlas-chat",{body:conversationId?{message:text,conversation_id:conversationId}:{message:text},headers:{"x-atlas-web-code":code}});if(error){let detail=error.message||"Atlas chat request failed.";try{const ctx=error.context;if(ctx?.json){const j=await ctx.json();detail=j.message||j.error||detail}}catch{}throw new Error(detail)}if(!data?.reply)throw new Error(data?.message||data?.error||"Atlas returned an empty response.");conversationId=data.conversation_id||conversationId;if(conversationId)localStorage.setItem("atlas_web_conversation",conversationId);addMessage(data.reply,"atlas");status("CONNECTED");if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(data.reply);u.lang="en-GB";const voices=speechSynthesis.getVoices();u.voice=voices.find(v=>v.lang==="en-GB")||null;speechSynthesis.cancel();speechSynthesis.speak(u)}}catch(e){notice(e.message||"Connection error");status("ERROR")}finally{busy=false;$("send").disabled=false;$("message").focus()}}
-$("unlock").addEventListener("click",connect);$("access").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});$("send").addEventListener("click",send);$("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
-$("newChat").addEventListener("click",()=>{conversationId="";localStorage.removeItem("atlas_web_conversation");localStorage.removeItem("atlas_web_history");history.length=0;$("messages").replaceChildren();addMessage("A new conversation is ready, sir.","atlas")});
-$("lock").addEventListener("click",()=>{code="";sessionStorage.removeItem("atlas_web_code");$("chat").style.display="none";$("gate").style.display="block";$("access").value="";status("LOCKED")});
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(SR){recognition=new SR();recognition.lang="en-GB";recognition.interimResults=false;recognition.maxAlternatives=1;recognition.onstart=()=>notice("Listening…");recognition.onresult=e=>{$("message").value=e.results[0][0].transcript;notice("Voice input captured. Press Send when ready.")};recognition.onerror=e=>notice("Microphone: "+e.error);recognition.onend=()=>{};$("mic").addEventListener("click",()=>{try{recognition.start()}catch(e){notice("Voice input is already active.")}})}else{$("mic").disabled=true;$("mic").title="Speech recognition is not supported in this browser";notice("This browser does not support voice dictation; typing is still available.")}
+try{let {data:{session},error}=await client.auth.getSession();if(error)throw error;if(!session){const r=await client.auth.signInAnonymously();if(r.error)throw r.error;session=r.data.session}if(!session?.access_token)throw new Error("Secure browser sign-in failed.");await getLiveToken();sessionStorage.setItem("atlas_web_code",code);$("gate").style.display="none";$("chat").style.display="flex";status("READY");state("VOICE STANDBY");notice("Tap Start voice conversation and allow microphone access.");}
+catch(e){status("LOCKED");$("gateError").textContent=e.message||"Could not connect."}finally{$("unlock").disabled=false}}
+async function startVoice(){if(liveSession)return;$("startVoice").disabled=true;notice("");state("REQUESTING MICROPHONE");status("LISTENING");
+try{mediaStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+const data=await getLiveToken();const ai=new GoogleGenAI({apiKey:data.auth_token,apiVersion:"v1beta"});const audioElement=$("speaker");
+const transport=new InteractionWebRTCTransport({mediaStream,audioElement});
+liveSession=await ai.interactions.connect(data.interaction_id,{transport,api_version:"v1beta"},{timeout_ms:30000});
+$("muteVoice").disabled=false;$("endVoice").disabled=false;$("startVoice").textContent="Connected";state("LISTENING");status("LIVE");
+client.functions.invoke("atlas-chat",{body:{action:"voice_event",event_type:"gemini_live_session_started",metadata:{client:"web-console",transport:"webrtc"}},headers:{"x-atlas-web-code":code}});
+receiving=true;(async()=>{try{for await(const event of liveSession.receive()){if(!receiving)break;const t=event?.event_type||"";if(t.includes("transcript")){const v=event.text||event.transcript||event.content?.text||event.output_transcription?.text||event.input_transcription?.text;if(v)addTranscript(v,t.includes("input")?"user":"atlas")}if(t==="interaction.requires_reconnection"){state("RECONNECT REQUIRED");status("RECONNECT");notice("Please end this call and start a new voice session.")}}}catch(e){if(receiving)notice("Live session ended: "+(e.message||e))}})();
+}catch(e){await stopVoice();notice("Gemini Live connection failed: "+(e.message||e));state("VOICE STANDBY");status("READY")}}
+async function stopVoice(){receiving=false;try{if(liveSession?.complete)await liveSession.complete()}catch{}try{if(liveSession?.detach)liveSession.detach()}catch{}liveSession=null;if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null}const a=$("speaker");a.pause();a.srcObject=null;$("startVoice").disabled=false;$("startVoice").textContent="Start voice conversation";$("muteVoice").disabled=true;$("endVoice").disabled=true;muted=false;$("muteVoice").textContent="Mute microphone";state("VOICE STANDBY");status("READY")}
+$("unlock").addEventListener("click",connect);$("access").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});$("startVoice").addEventListener("click",startVoice);$("endVoice").addEventListener("click",stopVoice);
+$("muteVoice").addEventListener("click",()=>{if(!mediaStream)return;muted=!muted;mediaStream.getAudioTracks().forEach(t=>t.enabled=!muted);$("muteVoice").textContent=muted?"Unmute microphone":"Mute microphone";state(muted?"MICROPHONE MUTED":"LISTENING")});
+$("lock").addEventListener("click",async()=>{await stopVoice();code="";sessionStorage.removeItem("atlas_web_code");$("chat").style.display="none";$("gate").style.display="block";$("access").value="";status("LOCKED")});
+window.addEventListener("beforeunload",()=>{receiving=false;if(mediaStream)mediaStream.getTracks().forEach(t=>t.stop())});
 </script>
 </body></html>
