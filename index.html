@@ -56,20 +56,30 @@ const client=createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:tr
 const $=id=>document.getElementById(id);let code="",mediaStream=null,liveSession=null,receiving=false,muted=false,starting=false,stopping=false,voiceAttempt=0,transcriptStreams=new Map();
 function status(s){$("status").textContent=s}function state(s){$("voiceState").textContent=s}function notice(s){$("notice").textContent=s}
 function addTranscript(text,who){$("voiceTranscript").textContent+=($("voiceTranscript").textContent?"\n\n":"")+(who==="user"?"YOU: ":"ATLAS: ")+text}
+async function functionErrorMessage(error){
+ const response=error?.context;
+ if(response&&typeof response.clone==="function"){
+  try{const body=await response.clone().json();return body.message||body.details||body.error||error.message||"Backend request failed."}catch{}
+ }
+ return error?.message||String(error)||"Backend request failed.";
+}
 async function getLiveToken(){
  let memoryContext="";
- try{
-  const memory=await client.functions.invoke("atlas-memory",{body:{action:"get_context",query:"Important owner preferences, confirmed facts, active projects, technical decisions, and unresolved work relevant to Atlas's next conversation.",limit:12},headers:{"x-atlas-web-code":code}});
-  if(!memory.error&&typeof memory.data?.context==="string")memoryContext=memory.data.context.slice(0,18000);
- }catch(e){console.warn("Atlas memory retrieval unavailable for Live session",e)}
+ const memory=await client.functions.invoke("atlas-memory",{body:{action:"get_context",query:"Important owner preferences, confirmed facts, active projects, technical decisions, and unresolved work relevant to Atlas's next conversation.",limit:12},headers:{"x-atlas-web-code":code}});
+ if(memory.error)throw new Error("Atlas memory: "+await functionErrorMessage(memory.error));
+ if(typeof memory.data?.context==="string")memoryContext=memory.data.context.slice(0,18000);
  const {data,error}=await client.functions.invoke("atlas-live-token",{body:{memory_context:memoryContext},headers:{"x-atlas-web-code":code}});
- if(error)throw error;
+ if(error)throw new Error("Gemini session setup: "+await functionErrorMessage(error));
  if(!data?.ready||!data?.auth_token||!data?.interaction_id)throw new Error(data?.details||data?.error||"Gemini Live token unavailable.");
  return data
 }
 async function connect(){code=$("access").value.trim();if(!code){$("gateError").textContent="Enter your private access code.";return}status("CONNECTING");$("unlock").disabled=true;$("gateError").textContent="";
-try{let {data:{session},error}=await client.auth.getSession();if(error)throw error;if(!session){const r=await client.auth.signInAnonymously();if(r.error)throw r.error;session=r.data.session}if(!session?.access_token)throw new Error("Secure browser sign-in failed.");sessionStorage.setItem("atlas_web_code",code);$("gate").style.display="none";$("chat").style.display="flex";status("READY");state("VOICE STANDBY");notice("Tap Start voice conversation and allow microphone access.");}
-catch(e){status("LOCKED");$("gateError").textContent=e.message||"Could not connect."}finally{$("unlock").disabled=false}}
+try{let {data:{session},error}=await client.auth.getSession();if(error)throw error;if(!session){const r=await client.auth.signInAnonymously();if(r.error)throw r.error;session=r.data.session}if(!session?.access_token)throw new Error("Secure browser sign-in failed.");
+ const check=await client.functions.invoke("atlas-memory",{body:{action:"validate_web_access"},headers:{"x-atlas-web-code":code}});
+ if(check.error)throw new Error(await functionErrorMessage(check.error));
+ if(!check.data?.validated)throw new Error("Atlas could not verify the private access code.");
+ sessionStorage.setItem("atlas_web_code",code);$("gate").style.display="none";$("chat").style.display="flex";status("READY");state("VOICE STANDBY");notice("Private access verified. Tap Start voice conversation and allow microphone access.");}
+catch(e){status("LOCKED");$("gateError").textContent=await functionErrorMessage(e)}finally{$("unlock").disabled=false}}
 async function startVoice(){
  if(liveSession||starting)return;
  starting=true;const attempt=++voiceAttempt;$("startVoice").disabled=true;$("muteVoice").disabled=true;$("endVoice").disabled=true;notice("");state("REQUESTING MICROPHONE");status("CONNECTING");
