@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08060e">
+<title>Atlas | Private Console</title>
+<style>
+:root{color-scheme:dark;--bg:#050b18;--panel:#0a1527;--line:#163554;--blue:#28bfff;--cyan:#8beaff;--text:#e8f5ff;--muted:#91a8bf;--green:#78f0c7}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#102b4c 0%,#071326 38%,var(--bg) 76%);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif;display:flex;justify-content:center}
+main{width:min(900px,100%);min-height:100vh;padding:22px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:8px 2px 18px;border-bottom:1px solid #18304b}
+.mark{width:48px;height:48px;border-radius:50%;border:1px solid #39bfff;box-shadow:0 0 22px #148dd966,inset 0 0 22px #148dd933;display:grid;place-items:center;color:#e5faff;font-size:10px;letter-spacing:1px}
+h1{font-size:16px;letter-spacing:3px;margin:0}header small{display:block;color:var(--muted);margin-top:4px;font-size:11px;letter-spacing:1px}
+#status{margin-left:auto;color:var(--green);font-size:10px;letter-spacing:1px;text-align:right}
+#gate{margin:auto;width:min(440px,100%);background:#09172aee;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 20px 80px #0008}
+h2{font-size:15px;letter-spacing:2px;margin:0 0 10px;color:var(--cyan)}p{color:var(--muted);line-height:1.55;font-size:13px}
+input,textarea{width:100%;background:#050e1b;border:1px solid #20405f;border-radius:12px;color:var(--text);padding:14px;font:inherit;outline:none}input:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 2px #28bfff22}
+button{border:1px solid #2378a8;background:linear-gradient(135deg,#0d4770,#09243e);color:#eafaff;border-radius:12px;padding:12px 16px;font-weight:600;cursor:pointer}button:disabled{opacity:.45;cursor:wait}.secondary{background:#0a1728;border-color:#25405b;color:#b9d9ed}
+#chat{display:none;flex:1;min-height:0;flex-direction:column;padding-top:14px}
+#messages{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:8px 2px 18px}
+.msg{max-width:88%;padding:13px 15px;border:1px solid #1b3b58;border-radius:16px;background:#0a192a;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:#0c2b43;border-color:#1b5d82}.msg.atlas{align-self:flex-start}
+.label{display:block;font-size:9px;letter-spacing:1.5px;color:var(--cyan);margin-bottom:6px}.user .label{color:var(--green)}
+#composer{display:flex;gap:8px;align-items:flex-end;border-top:1px solid #18304b;padding-top:14px}
+#message{resize:none;min-height:48px;max-height:140px;flex:1}
+#mic{width:48px;height:48px;padding:0;font-size:18px}
+#send{height:48px}
+.tools{display:flex;justify-content:space-between;align-items:center;padding-top:10px;color:var(--muted);font-size:10px;gap:10px}
+#notice{color:#ffcc83;min-height:18px;font-size:11px;padding:4px 2px}
+@media(max-width:520px){main{padding-left:12px;padding-right:12px}.msg{max-width:94%}#send{padding:10px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="mark">A.T.L.A.S</div><div><h1>ATLAS</h1><small>PRIVATE REMOTE CONSOLE</small></div><div id="status">LOCKED</div></header>
+<section id="gate">
+<h2>SECURE ACCESS</h2>
+<p>This console is protected by a private access code. The code is checked by Atlas's backend and is not stored in the page. Your browser gets its own private chat session for now; device-memory pairing will be added separately.</p>
+<input id="access" type="password" autocomplete="current-password" placeholder="Private access code">
+<div style="display:flex;gap:10px;margin-top:12px"><button id="unlock" style="flex:1">Connect to Atlas</button></div>
+<div id="gateError" style="color:#ff9b9b;font-size:12px;margin-top:10px"></div>
+</section>
+<section id="chat">
+<div id="messages"></div>
+<div id="notice"></div>
+<div id="composer">
+<textarea id="message" rows="1" placeholder="Speak or type to Atlas…"></textarea>
+<button id="mic" class="secondary" title="Voice input">🎙</button>
+<button id="send">Send</button>
+</div>
+<div class="tools"><span>Voice dictation supported in compatible browsers</span><span><button id="newChat" class="secondary">New chat</button> <button id="lock" class="secondary">Lock</button></span></div>
+</section>
+</main>
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.121.0";
+const URL="https://bciwsuhlcgiqtcfdicrz.supabase.co";
+const KEY="sb_publishable_8KEn1pbfgs68XJ6Yg9gDSw_fQxKlztK";
+const client=createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:true,storage:window.localStorage}});
+const $=id=>document.getElementById(id);
+let code="",conversationId=localStorage.getItem("atlas_web_conversation")||"",busy=false,recognition=null;
+const history=JSON.parse(localStorage.getItem("atlas_web_history")||"[]");
+function status(s){$("status").textContent=s}
+function notice(s){$("notice").textContent=s||""}
+function addMessage(text,who,save=true){const el=document.createElement("div");el.className="msg "+who;const label=document.createElement("span");label.className="label";label.textContent=who==="user"?"YOU":"ATLAS";const body=document.createElement("span");body.textContent=text;el.append(label,body);$("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;if(save){history.push({text,who});localStorage.setItem("atlas_web_history",JSON.stringify(history.slice(-100)))}}
+function restore(){history.forEach(x=>addMessage(x.text,x.who,false))}
+async function connect(){code=$("access").value.trim();if(!code){$("gateError").textContent="Enter your private access code.";return}status("CONNECTING");$("unlock").disabled=true;$("gateError").textContent="";
+try{let {data:{session},error}=await client.auth.getSession();if(error)throw error;if(!session){const result=await client.auth.signInAnonymously();if(result.error)throw result.error;session=result.data.session}if(!session?.access_token)throw new Error("Secure browser sign-in did not return a session.");sessionStorage.setItem("atlas_web_code",code);$("gate").style.display="none";$("chat").style.display="flex";status("CONNECTED");restore();$("message").focus();if(history.length===0)addMessage("Good day, sir. Atlas remote console is ready. How may I assist?", "atlas")}catch(e){status("LOCKED");$("gateError").textContent=e.message||"Could not connect."}finally{$("unlock").disabled=false}}
+async function send(){if(busy)return;const text=$("message").value.trim();if(!text)return;busy=true;$("send").disabled=true;notice("");$("message").value="";addMessage(text,"user");status("THINKING");
+try{const {data,error}=await client.functions.invoke("atlas-chat",{body:conversationId?{message:text,conversation_id:conversationId}:{message:text},headers:{"x-atlas-web-code":code}});if(error){let detail=error.message||"Atlas chat request failed.";try{const ctx=error.context;if(ctx?.json){const j=await ctx.json();detail=j.message||j.error||detail}}catch{}throw new Error(detail)}if(!data?.reply)throw new Error(data?.message||data?.error||"Atlas returned an empty response.");conversationId=data.conversation_id||conversationId;if(conversationId)localStorage.setItem("atlas_web_conversation",conversationId);addMessage(data.reply,"atlas");status("CONNECTED");if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(data.reply);u.lang="en-GB";const voices=speechSynthesis.getVoices();u.voice=voices.find(v=>v.lang==="en-GB")||null;speechSynthesis.cancel();speechSynthesis.speak(u)}}catch(e){notice(e.message||"Connection error");status("ERROR")}finally{busy=false;$("send").disabled=false;$("message").focus()}}
+$("unlock").addEventListener("click",connect);$("access").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});$("send").addEventListener("click",send);$("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
+$("newChat").addEventListener("click",()=>{conversationId="";localStorage.removeItem("atlas_web_conversation");localStorage.removeItem("atlas_web_history");history.length=0;$("messages").replaceChildren();addMessage("A new conversation is ready, sir.","atlas")});
+$("lock").addEventListener("click",()=>{code="";sessionStorage.removeItem("atlas_web_code");$("chat").style.display="none";$("gate").style.display="block";$("access").value="";status("LOCKED")});
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){recognition=new SR();recognition.lang="en-GB";recognition.interimResults=false;recognition.maxAlternatives=1;recognition.onstart=()=>notice("Listening…");recognition.onresult=e=>{$("message").value=e.results[0][0].transcript;notice("Voice input captured. Press Send when ready.")};recognition.onerror=e=>notice("Microphone: "+e.error);recognition.onend=()=>{};$("mic").addEventListener("click",()=>{try{recognition.start()}catch(e){notice("Voice input is already active.")}})}else{$("mic").disabled=true;$("mic").title="Speech recognition is not supported in this browser";notice("This browser does not support voice dictation; typing is still available.")}
+</script>
+</body></html>
